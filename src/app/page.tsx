@@ -1,169 +1,174 @@
 "use client";
 
 import { db } from "@/lib/db";
-import { type AppSchema } from "@/instant.schema";
+import type { AppSchema } from "@/instant.schema";
 import { id, InstaQLEntity } from "@instantdb/react";
+import { useMemo } from "react";
 
-type Todo = InstaQLEntity<AppSchema, "todos">;
+type JamEmoji = InstaQLEntity<AppSchema, "emojis">;
 
-const room = db.room("todos");
+const room = db.room("emojijam");
 
-function App() {
-  // Read Data
-  const { isLoading, error, data } = db.useQuery({ todos: {} });
-  const { peers } = db.rooms.usePresence(room);
-  const numUsers = 1 + Object.keys(peers).length;
-  if (isLoading) {
-    return;
-  }
-  if (error) {
-    return <div className="text-red-500 p-4">Error: {error.message}</div>;
-  }
-  const { todos } = data;
-  return (
-    <div className="font-mono min-h-screen flex justify-center items-center flex-col space-y-4">
-      <div className="text-xs text-gray-500">
-        Number of users online: {numUsers}
-      </div>
-      <h2 className="tracking-wide text-5xl text-gray-300">todos</h2>
-      <div className="border border-gray-300 max-w-xs w-full">
-        <TodoForm todos={todos} />
-        <TodoList todos={todos} />
-        <ActionBar todos={todos} />
-      </div>
-      <div className="text-xs text-center">
-        Open another tab to see todos update in realtime!
-      </div>
-    </div>
-  );
+const EMOJIS = ["🔥", "✨", "😂", "💀", "🎉"]; // 5-click palette
+
+function rand(min: number, max: number) {
+  return Math.random() * (max - min) + min;
 }
 
-// Write Data
-// ---------
-function addTodo(text: string) {
+function dropEmoji(emoji: string) {
+  const x = rand(5, 95);
+  const y = rand(8, 92);
+  const r = rand(-25, 25);
+  const s = rand(0.85, 1.45);
+
   db.transact(
-    db.tx.todos[id()].update({
-      text,
-      done: false,
+    db.tx.emojis[id()].create({
+      emoji,
+      x,
+      y,
+      r,
+      s,
       createdAt: Date.now(),
     }),
   );
 }
 
-function deleteTodo(todo: Todo) {
-  db.transact(db.tx.todos[todo.id].delete());
-}
-
-function toggleDone(todo: Todo) {
-  db.transact(db.tx.todos[todo.id].update({ done: !todo.done }));
-}
-
-function deleteCompleted(todos: Todo[]) {
-  const completed = todos.filter((todo) => todo.done);
-  const txs = completed.map((todo) => db.tx.todos[todo.id].delete());
-  db.transact(txs);
-}
-
-function toggleAll(todos: Todo[]) {
-  const newVal = !todos.every((todo) => todo.done);
-  db.transact(
-    todos.map((todo) => db.tx.todos[todo.id].update({ done: newVal })),
+function EmojiChip({ emoji }: { emoji: string }) {
+  return (
+    <button
+      onClick={() => dropEmoji(emoji)}
+      className="group relative flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-2xl shadow-sm backdrop-blur transition hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/10 active:translate-y-0"
+      aria-label={`Drop ${emoji}`}
+    >
+      <span className="transition group-hover:scale-110">{emoji}</span>
+    </button>
   );
 }
 
-// Components
-// ----------
-function ChevronDownIcon() {
+function EmojiDot({ e }: { e: JamEmoji }) {
   return (
-    <svg viewBox="0 0 20 20">
-      <path
-        d="M5 8 L10 13 L15 8"
-        stroke="currentColor"
-        fill="none"
-        strokeWidth="2"
-      />
-    </svg>
-  );
-}
-
-function TodoForm({ todos }: { todos: Todo[] }) {
-  return (
-    <div className="flex items-center h-10 border-b border-gray-300">
-      <button
-        className="h-full px-2 border-r border-gray-300 flex items-center justify-center"
-        onClick={() => toggleAll(todos)}
-      >
-        <div className="w-5 h-5">
-          <ChevronDownIcon />
-        </div>
-      </button>
-      <form
-        className="flex-1 h-full"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const input = e.currentTarget.input as HTMLInputElement;
-          addTodo(input.value);
-          input.value = "";
-        }}
-      >
-        <input
-          className="w-full h-full px-2 outline-none bg-transparent"
-          autoFocus
-          placeholder="What needs to be done?"
-          type="text"
-          name="input"
-        />
-      </form>
+    <div
+      className="absolute select-none"
+      style={{
+        left: `${e.x}%`,
+        top: `${e.y}%`,
+        transform: `translate(-50%, -50%) rotate(${e.r}deg) scale(${e.s})`,
+        filter: "drop-shadow(0 12px 18px rgba(0,0,0,.28))",
+      }}
+      title={new Date(e.createdAt).toLocaleTimeString()}
+    >
+      <div className="animate-pop text-[56px] leading-none">{e.emoji}</div>
     </div>
   );
 }
 
-function TodoList({ todos }: { todos: Todo[] }) {
+export default function Page() {
+  const { isLoading, error, data } = db.useQuery({
+    emojis: {
+      $: { order: { createdAt: "desc" }, limit: 500 },
+    },
+  });
+
+  const { peers } = db.rooms.usePresence(room);
+  const numUsers = 1 + Object.keys(peers).length;
+
+  const emojis = useMemo(() => {
+    const list = data?.emojis ?? [];
+    // Render oldest first so new ones appear on top visually.
+    return [...list].reverse();
+  }, [data?.emojis]);
+
+  if (isLoading) return null;
+  if (error)
+    return (
+      <div className="p-6 text-red-300">
+        Error loading Emojijam: <span className="font-mono">{error.message}</span>
+      </div>
+    );
+
   return (
-    <div className="divide-y divide-gray-300">
-      {todos.map((todo) => (
-        <div key={todo.id} className="flex items-center h-10">
-          <div className="h-full px-2 flex items-center justify-center">
-            <div className="w-5 h-5 flex items-center justify-center">
-              <input
-                type="checkbox"
-                className="cursor-pointer"
-                checked={todo.done}
-                onChange={() => toggleDone(todo)}
-              />
+    <div className="relative min-h-screen overflow-hidden bg-[#070711] text-white">
+      {/* Background */}
+      <div className="pointer-events-none absolute inset-0 opacity-80">
+        <div className="absolute -left-24 -top-24 h-80 w-80 rounded-full bg-fuchsia-500/30 blur-3xl" />
+        <div className="absolute right-0 top-10 h-96 w-96 rounded-full bg-cyan-400/20 blur-3xl" />
+        <div className="absolute bottom-0 left-1/3 h-[28rem] w-[28rem] rounded-full bg-emerald-400/10 blur-3xl" />
+      </div>
+
+      {/* HUD */}
+      <div className="relative mx-auto flex max-w-5xl flex-col gap-4 px-6 pb-10 pt-8">
+        <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-white/80">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+              Live • {numUsers} jamming
             </div>
+            <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">
+              emojijam
+            </h1>
+            <p className="mt-2 max-w-xl text-sm text-white/70">
+              Click an emoji. Everyone sees it. The screen fills up. (Chaotic good.)
+            </p>
           </div>
-          <div className="flex-1 px-2 overflow-hidden flex items-center">
-            {todo.done ? (
-              <span className="line-through">{todo.text}</span>
-            ) : (
-              <span>{todo.text}</span>
-            )}
+
+          <div className="flex items-center gap-2">
+            {EMOJIS.map((e) => (
+              <EmojiChip key={e} emoji={e} />
+            ))}
           </div>
-          <button
-            className="h-full px-2 flex items-center justify-center text-gray-300 hover:text-gray-500"
-            onClick={() => deleteTodo(todo)}
-          >
-            X
-          </button>
         </div>
-      ))}
+
+        <div className="relative h-[70vh] w-full overflow-hidden rounded-3xl border border-white/10 bg-white/[0.03] shadow-[0_0_0_1px_rgba(255,255,255,0.02)]">
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.08),transparent_50%),radial-gradient(circle_at_80%_60%,rgba(255,255,255,0.06),transparent_55%)]" />
+
+          {/* Prompt */}
+          {emojis.length === 0 ? (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="rounded-2xl border border-white/10 bg-black/30 px-5 py-4 text-center backdrop-blur">
+                <div className="text-lg font-medium">Start the jam</div>
+                <div className="mt-1 text-sm text-white/70">
+                  Smash an emoji button up top.
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Emojis */}
+          <div className="absolute inset-0">
+            {emojis.map((e) => (
+              <EmojiDot key={e.id} e={e} />
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-white/60">
+          <div>
+            Tip: open this on your phone too. The more clicks, the more chaos.
+          </div>
+          <div className="font-mono">{emojis.length} emojis on screen</div>
+        </div>
+      </div>
+
+      {/* Tiny CSS for pop animation */}
+      <style jsx global>{`
+        @keyframes pop {
+          0% {
+            transform: scale(0.6);
+            opacity: 0;
+          }
+          60% {
+            transform: scale(1.08);
+            opacity: 1;
+          }
+          100% {
+            transform: scale(1);
+            opacity: 1;
+          }
+        }
+        .animate-pop {
+          animation: pop 220ms ease-out;
+        }
+      `}</style>
     </div>
   );
 }
-
-function ActionBar({ todos }: { todos: Todo[] }) {
-  return (
-    <div className="flex justify-between items-center h-10 px-2 text-xs border-t border-gray-300">
-      <div>Remaining todos: {todos.filter((todo) => !todo.done).length}</div>
-      <button
-        className=" text-gray-300 hover:text-gray-500"
-        onClick={() => deleteCompleted(todos)}
-      >
-        Delete Completed
-      </button>
-    </div>
-  );
-}
-
-export default App;

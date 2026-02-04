@@ -13,10 +13,15 @@ const _schema = i.schema({
       imageURL: i.string().optional(),
       type: i.string().optional(),
     }),
-    todos: i.entity({
-      text: i.string(),
-      done: i.boolean(),
-      createdAt: i.number(),
+
+    // Emojis dropped onto the canvas by anyone.
+    emojis: i.entity({
+      emoji: i.string(),
+      x: i.number(), // 0..100 (percent)
+      y: i.number(), // 0..100 (percent)
+      r: i.number(), // rotation in degrees
+      s: i.number(), // scale multiplier
+      createdAt: i.number().indexed(),
     }),
   },
   links: {
@@ -35,7 +40,7 @@ const _schema = i.schema({
     },
   },
   rooms: {
-    todos: {
+    emojijam: {
       presence: i.entity({}),
     },
   },
